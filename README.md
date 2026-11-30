@@ -28,6 +28,21 @@ Para compilar en iOS con Swift Package Manager y usar solo el permiso al usar la
 app, ejecuta `BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ios` (o
 `BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter run`).
 
+## Intercambio por QR
+
+1. En **Mis creaciones → Compartir**, elige la criatura y muestra el QR o toca
+   **Copiar código**.
+2. En el otro dispositivo, abre **Compartir y recibir → Recibir** para escanear
+   el QR o pegar el código y tocar **Buscar criatura**.
+3. Revisa la criatura y toca **Confirmar recepción**. Aparecerá en tu mapa para
+   que puedas capturarla.
+
+La cámara está disponible en Android, iPhone y la versión web por HTTPS.
+Para una prueba web por HTTP desde otro dispositivo, pega el código.
+La recepción requiere iniciar sesión y tener conexión a Firestore.
+Publica `firestore.rules` en el proyecto Firebase antes de guardar recepciones
+por QR contra esa base de datos.
+
 ## Intercambio NFC
 
 Se necesitan dos Android con NFC activado, la app abierta y los teléfonos
@@ -35,12 +50,12 @@ desbloqueados. El teléfono que envía también debe admitir
 [emulación de tarjeta (HCE)](https://developer.android.com/develop/connectivity/nfc/hce).
 
 1. En el teléfono que envía, abre **Mis creaciones**, toca **Compartir criatura**
-   en la tarjeta deseada y pulsa **Empezar a compartir**.
+   en la tarjeta deseada y pulsa **Compartir por NFC**.
 2. En el otro teléfono, abre **Mis creaciones → Compartir → Recibir** y pulsa
-   **Buscar criatura**.
+   **Recibir por NFC**.
 3. Acerca la parte trasera de ambos teléfonos y espera la confirmación.
 
-El receptor guarda la criatura en el dispositivo, la distingue con el icono NFC
+El receptor guarda la criatura en su cuenta, la distingue con el icono NFC
 en el mapa y puede capturarla para agregarla a **Colección**. Recibir la misma
 criatura otra vez conserva su estado. El intercambio consulta la criatura en Firestore y guarda la recepción en la cuenta del usuario. Ambos teléfonos necesitan conexión. Los dibujos se guardan en Firestore y se pueden compartir.
 

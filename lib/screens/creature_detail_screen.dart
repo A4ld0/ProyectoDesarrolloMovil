@@ -46,7 +46,6 @@ class CreatureDetailScreen extends StatelessWidget {
                   : 'Sin capturar',
             ),
             const SizedBox(height: 24),
-            //* manda la criatura a la pantalla de intercambio nfc
             if (datos.porId(criatura.id) != null)
               OutlinedButton.icon(
                 onPressed: () => Navigator.pushNamed(
@@ -54,8 +53,8 @@ class CreatureDetailScreen extends StatelessWidget {
                   '/intercambio',
                   arguments: criatura,
                 ),
-                icon: const Icon(Icons.nfc),
-                label: const Text('Compartir por NFC'),
+                icon: const Icon(Icons.ios_share),
+                label: const Text('Compartir criatura'),
               ),
           ],
         ),

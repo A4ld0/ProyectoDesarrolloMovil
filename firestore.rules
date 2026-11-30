@@ -43,7 +43,7 @@ service cloud.firestore {
         allow create, update: if propietario(uid)
           && request.resource.data.keys().hasOnly(['estado', 'origen', 'criatura', 'actualizadaEn'])
           && request.resource.data.estado in ['recibida', 'capturada']
-          && request.resource.data.origen in ['mapa', 'nfc']
+          && request.resource.data.origen in ['mapa', 'nfc', 'qr']
           && criaturaValida(request.resource.data.criatura)
           && exists(/databases/$(database)/documents/criaturas/$(id));
       }

@@ -85,7 +85,12 @@ class DatosApp extends ChangeNotifier {
             ),
   ];
   bool estaCapturada(String id) => _capturas[id]?['estado'] == 'capturada';
-  bool recibida(String id) => _capturas[id]?['origen'] == 'nfc';
+  String? medioRecepcion(String id) => switch (_capturas[id]?['origen']) {
+    'nfc' => 'NFC',
+    'qr' => 'QR',
+    _ => null,
+  };
+  bool recibida(String id) => medioRecepcion(id) != null;
   bool pendiente(String id) => recibida(id) && !estaCapturada(id);
   Criatura? porId(String id) {
     for (final criatura in catalogo) {
@@ -299,14 +304,15 @@ class DatosApp extends ChangeNotifier {
     await _refrescarTrasEscritura(uid);
   }
 
-  Future<void> recibir(Criatura criatura) =>
-      _guardarCaptura(criatura, capturar: false);
+  Future<void> recibir(Criatura criatura, {bool porQr = false}) =>
+      _guardarCaptura(criatura, capturar: false, origen: porQr ? 'qr' : 'nfc');
   Future<void> capturar(Criatura criatura) =>
-      _guardarCaptura(criatura, capturar: true);
+      _guardarCaptura(criatura, capturar: true, origen: 'mapa');
 
   Future<void> _guardarCaptura(
     Criatura criatura, {
     required bool capturar,
+    required String origen,
   }) async {
     final uid = _uid;
     final referencia = _cuenta(uid).collection('capturas').doc(criatura.id);
@@ -315,7 +321,7 @@ class DatosApp extends ChangeNotifier {
       if (actual.data()?['estado'] == 'capturada') return;
       transaccion.set(referencia, {
         'estado': capturar ? 'capturada' : 'recibida',
-        'origen': actual.data()?['origen'] ?? (capturar ? 'mapa' : 'nfc'),
+        'origen': actual.data()?['origen'] ?? origen,
         'criatura': criatura.toMap(),
         'actualizadaEn': FieldValue.serverTimestamp(),
       });

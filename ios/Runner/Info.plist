@@ -37,6 +37,8 @@
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Selecciona una foto para tu perfil.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Escanea códigos QR para recibir criaturas.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Muestra tu posición en el mapa y la distancia a las criaturas cercanas.</string>
 	<key>UIApplicationSceneManifest</key>

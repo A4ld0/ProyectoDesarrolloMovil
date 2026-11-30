@@ -132,7 +132,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                           applicationName: 'pokemonchafa',
                           children: [
                             const Text(
-                              'Explora el mapa, captura criaturas, dibuja las tuyas y compártelas por NFC.',
+                              'Explora el mapa, captura criaturas, dibuja las tuyas y compártelas por QR.',
                             ),
                           ],
                         ),

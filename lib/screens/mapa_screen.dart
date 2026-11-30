@@ -208,7 +208,10 @@ class _MarcadorCriatura extends StatelessWidget {
   Widget build(BuildContext context) {
     final colores = Theme.of(context).colorScheme;
     final borde = BorderRadius.circular(20);
-    final recibida = context.watch<DatosApp>().pendiente(criatura.id);
+    final datos = context.watch<DatosApp>();
+    final medio = datos.pendiente(criatura.id)
+        ? datos.medioRecepcion(criatura.id)
+        : null;
     return Semantics(
       button: true,
       selected: destacada,
@@ -226,11 +229,15 @@ class _MarcadorCriatura extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Badge(
-                  isLabelVisible: recibida,
+                  isLabelVisible: medio != null,
                   backgroundColor: colores.tertiary,
                   label: Semantics(
-                    label: 'Recibida por NFC',
-                    child: Icon(Icons.nfc, size: 12, color: colores.onTertiary),
+                    label: 'Recibida por $medio',
+                    child: Icon(
+                      medio == 'NFC' ? Icons.nfc : Icons.qr_code,
+                      size: 12,
+                      color: colores.onTertiary,
+                    ),
                   ),
                   child: DibujoCriatura(
                     criatura: criatura,

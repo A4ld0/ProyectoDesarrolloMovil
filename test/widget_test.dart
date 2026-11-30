@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:pokemonchafa/main.dart';
+import 'package:pokemonchafa/screens/compartir_recibir_screen.dart';
 import 'package:pokemonchafa/screens/editor_dibujo_screen.dart';
+import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import 'datos_prueba.dart';
 
@@ -22,6 +26,60 @@ Future<void> abrirMenu(WidgetTester tester, String seccion) async {
 }
 
 void main() {
+  testWidgets('El código QR requiere confirmación y conserva la captura', (
+    tester,
+  ) async {
+    final datos = await datosDePrueba();
+    addTearDown(datos.dispose);
+    final emisor = datos.usuario!;
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: datos,
+        child: const MaterialApp(home: CompartirRecibirScreen()),
+      ),
+    );
+    const codigo = 'pokemonchafa:v1:burbujin';
+    expect(find.byType(QrImageView), findsOneWidget);
+    expect(find.text(codigo), findsOneWidget);
+
+    await datos.abrirSesion(
+      MockUser(uid: 'receptor', email: 'receptor@test.mx'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Recibir'));
+    await tester.pumpAndSettle();
+
+    final campo = find.byType(TextField);
+    await tester.enterText(campo, 'https://ejemplo.mx');
+    await tester.tap(find.text('Buscar criatura'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Introduce un código de criatura válido.'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(campo, ' $codigo ');
+    await tester.tap(find.text('Buscar criatura'));
+    await tester.pumpAndSettle();
+    expect(find.text('Burbujin'), findsOneWidget);
+    expect(datos.pendiente('burbujin'), isFalse);
+
+    await tester.tap(find.text('Confirmar recepción'));
+    await tester.pumpAndSettle();
+    expect(datos.pendiente('burbujin'), isTrue);
+    expect(find.text('Volver al mapa'), findsOneWidget);
+    final ref = datos.base.doc('usuarios/receptor/capturas/burbujin');
+    expect((await ref.get()).data()!['origen'], 'qr');
+
+    final criatura = datos.porId('burbujin')!;
+    await datos.capturar(criatura);
+    await datos.recibir(criatura, porQr: true);
+    expect(datos.estaCapturada('burbujin'), isTrue);
+    expect(datos.pendiente('burbujin'), isFalse);
+    expect((await ref.get()).data()!['origen'], 'qr');
+    expect((await datos.buscar('burbujin'))!.creadorId, emisor.uid);
+  });
+
   testWidgets('El menú conserva el mapa al abrir las secciones', (
     tester,
   ) async {

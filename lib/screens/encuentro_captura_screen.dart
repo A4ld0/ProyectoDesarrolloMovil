@@ -87,7 +87,10 @@ class _EncuentroCapturaScreenState extends State<EncuentroCapturaScreen> {
                 style: TextStyle(color: colors.onSurfaceVariant),
               ),
               if (almacen.pendiente(criatura.id))
-                const Text('Recibida por NFC', textAlign: TextAlign.center),
+                Text(
+                  'Recibida por ${almacen.medioRecepcion(criatura.id)}',
+                  textAlign: TextAlign.center,
+                ),
               const SizedBox(height: 32),
               FilledButton.icon(
                 onPressed: _guardando

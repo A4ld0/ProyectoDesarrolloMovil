@@ -158,7 +158,7 @@ class _MisCreacionesScreenState extends State<MisCreacionesScreen> {
                                         '/intercambio',
                                         arguments: criatura,
                                       ),
-                                icon: const Icon(Icons.nfc),
+                                icon: const Icon(Icons.ios_share),
                                 label: const Text('Compartir'),
                               ),
                             ],

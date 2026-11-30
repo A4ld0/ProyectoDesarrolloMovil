@@ -1,12 +1,18 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
-import '../models/criatura.dart';
+import '../data/codigo_intercambio.dart';
 import '../data/datos_app.dart';
 import '../data/intercambio_nfc.dart';
+import '../data/portapapeles.dart'
+    if (dart.library.js_interop) '../data/portapapeles_web.dart';
+import '../models/criatura.dart';
 import '../widgets/dibujo_criatura.dart';
 import '../widgets/recarga_firebase.dart';
 
@@ -22,13 +28,24 @@ class CompartirRecibirScreen extends StatefulWidget {
 class _CompartirRecibirScreenState extends State<CompartirRecibirScreen>
     with SingleTickerProviderStateMixin {
   final _intercambio = IntercambioNfc();
+  final _codigoQr = TextEditingController();
   late final TabController _pestanas;
   late final AppLifecycleListener _cicloDeVida;
   _Modo? _activo;
   _Modo? _modoDelMensaje;
   String? _mensaje;
   Criatura? _recibida;
+  Criatura? _vistaPreviaQr;
+  bool _ocupadoQr = false;
   String? _seleccionId;
+
+  bool get _nfcDisponible =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  bool get _puedeEscanearQr => kIsWeb
+      ? contextoWebSeguro
+      : defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   void initState() {
@@ -49,17 +66,112 @@ class _CompartirRecibirScreenState extends State<CompartirRecibirScreen>
   void dispose() {
     _cicloDeVida.dispose();
     _pestanas.dispose();
+    _codigoQr.dispose();
     _cancelar();
     super.dispose();
   }
 
+  Future<void> _copiarCodigo(String codigo) async {
+    bool copiado;
+    try {
+      copiado = await copiarTexto(codigo);
+    } catch (_) {
+      copiado = false;
+    }
+    if (!mounted) return;
+    final mensaje = copiado
+        ? 'Código copiado.'
+        : 'Selecciona y copia el código que aparece debajo del QR.';
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  Future<void> _escanearQr() async {
+    if (_ocupadoQr || _activo != null) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _ocupadoQr = true);
+    final codigo = await Navigator.of(
+      context,
+    ).push<String>(MaterialPageRoute(builder: (context) => const _EscanerQr()));
+    if (!mounted) return;
+    setState(() => _ocupadoQr = false);
+    if (codigo == null) return;
+    _codigoQr.text = codigo;
+    await _buscarQr();
+  }
+
+  Future<void> _buscarQr() async {
+    if (_ocupadoQr || _activo != null) return;
+    FocusScope.of(context).unfocus();
+    final id = idDeCodigoDeIntercambio(_codigoQr.text);
+    final almacen = context.read<DatosApp>();
+    setState(() {
+      _vistaPreviaQr = null;
+      _recibida = null;
+      _modoDelMensaje = _Modo.recibir;
+      _mensaje = id == null ? 'Introduce un código de criatura válido.' : null;
+      _ocupadoQr = id != null;
+    });
+    if (id == null) return;
+
+    Criatura? criatura;
+    String? mensaje;
+    try {
+      criatura = await almacen.buscar(id);
+      if (criatura == null) mensaje = 'Esa criatura ya no está disponible.';
+    } catch (_) {
+      mensaje = 'No se pudo consultar la criatura. Revisa tu conexión.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _vistaPreviaQr = criatura;
+      _mensaje = mensaje;
+      _ocupadoQr = false;
+    });
+  }
+
+  Future<void> _guardarQr(Criatura criatura) async {
+    if (_ocupadoQr || _activo != null) return;
+    final almacen = context.read<DatosApp>();
+    setState(() {
+      _ocupadoQr = true;
+      _mensaje = null;
+    });
+
+    String? error;
+    try {
+      await almacen.recibir(criatura, porQr: true);
+    } catch (_) {
+      error = 'No se pudo guardar la criatura. Inténtalo de nuevo.';
+    }
+    if (!mounted) return;
+    if (error == null) _codigoQr.clear();
+    setState(() {
+      if (error == null) {
+        _vistaPreviaQr = null;
+        _recibida = criatura;
+      }
+      _modoDelMensaje = _Modo.recibir;
+      _mensaje = error ?? _mensajeDeRecepcion(almacen, criatura);
+      _ocupadoQr = false;
+    });
+  }
+
+  String _mensajeDeRecepcion(DatosApp almacen, Criatura criatura) =>
+      almacen.pendiente(criatura.id)
+      ? '${criatura.nombre} llegó a tu mapa. Puedes capturarla allí.'
+      : '${criatura.nombre} ya está en tu colección.';
+
   Future<void> _iniciar(_Modo modo, Criatura? seleccion) async {
-    if (_activo != null) return;
+    if (_activo != null || _ocupadoQr) return;
     final almacen = context.read<DatosApp>();
     setState(() {
       _activo = modo;
       _mensaje = null;
-      if (modo == _Modo.recibir) _recibida = null;
+      if (modo == _Modo.recibir) {
+        _vistaPreviaQr = null;
+        _recibida = null;
+      }
     });
 
     String? mensaje;
@@ -73,9 +185,7 @@ class _CompartirRecibirScreenState extends State<CompartirRecibirScreen>
       } else {
         recibida = await _intercambio.recibir(almacen.recibir, almacen.buscar);
         if (recibida != null) {
-          mensaje = almacen.pendiente(recibida.id)
-              ? '${recibida.nombre} llegó a tu mapa. Puedes capturarla allí.'
-              : '${recibida.nombre} ya está en tu colección.';
+          mensaje = _mensajeDeRecepcion(almacen, recibida);
         }
       }
     } on ErrorIntercambioNfc catch (error) {
@@ -130,12 +240,12 @@ class _CompartirRecibirScreenState extends State<CompartirRecibirScreen>
 
   Widget _panel(_Modo modo, Criatura? seleccion) {
     final comparte = modo == _Modo.compartir;
-    final criatura = comparte ? seleccion : _recibida;
-    final sigueEnMapa = criatura == null || comparte
-        ? false
-        : context.watch<DatosApp>().pendiente(criatura.id);
+    final criatura = comparte ? seleccion : _vistaPreviaQr ?? _recibida;
+    final recibida = _recibida;
+    final sigueEnMapa =
+        recibida != null && context.watch<DatosApp>().pendiente(recibida.id);
     final colores = Theme.of(context).colorScheme;
-    final esperando = _activo == modo;
+    final ocupado = _activo != null || _ocupadoQr;
     final mensaje = _modoDelMensaje == modo ? _mensaje : null;
 
     return Center(
@@ -171,64 +281,69 @@ class _CompartirRecibirScreenState extends State<CompartirRecibirScreen>
                         ),
                       ),
                   ],
-                  onChanged: _activo != null
+                  onChanged: ocupado
                       ? null
                       : (id) => setState(() => _seleccionId = id),
                 ),
                 const SizedBox(height: 12),
               ],
-              if (criatura != null)
-                Card(
-                  color: colores.primaryContainer,
-                  child: ListTile(
-                    leading: DibujoCriatura(criatura: criatura, tamano: 40),
-                    title: Text(criatura.nombre),
-                    subtitle: Text('Tipo ${criatura.tipo}'),
+              if (comparte && seleccion != null) ...[
+                _tarjetaCriatura(seleccion, colores),
+                const SizedBox(height: 12),
+                _mostrarQr(codigoDeIntercambio(seleccion.id)),
+              ] else if (comparte)
+                const Text('Todavía no tienes criaturas para compartir.'),
+              if (!comparte) ...[
+                if (_puedeEscanearQr)
+                  OutlinedButton.icon(
+                    onPressed: ocupado ? null : _escanearQr,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('Escanear QR'),
+                  )
+                else if (kIsWeb)
+                  const Text(
+                    'Puedes usar la cámara al abrir la app por HTTPS.',
                   ),
-                ),
-              const SizedBox(height: 12),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.nfc),
-                title: const Text('Intercambio NFC'),
-                subtitle: Text(
-                  comparte
-                      ? 'En el otro Android, abre Recibir y toca Buscar criatura.'
-                      : 'En el otro Android, abre Compartir y toca Empezar a compartir.',
-                ),
-              ),
-              const Text(
-                'Ambos teléfonos necesitan conexión para cargar y guardar la criatura.',
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                icon: const Icon(Icons.nfc),
-                label: Text(
-                  comparte ? 'Empezar a compartir' : 'Buscar criatura',
-                ),
-                onPressed: _activo == null && (!comparte || seleccion != null)
-                    ? () => _iniciar(modo, seleccion)
-                    : null,
-              ),
-              if (esperando) ...[
                 const SizedBox(height: 12),
-                const LinearProgressIndicator(),
-                const SizedBox(height: 12),
-                Text(
-                  'Mantén ambos teléfonos desbloqueados y acerca la parte trasera.',
-                  style: TextStyle(color: colores.onSurfaceVariant),
+                TextField(
+                  controller: _codigoQr,
+                  enabled: !ocupado,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textInputAction: TextInputAction.search,
+                  decoration: const InputDecoration(
+                    labelText: 'Código de criatura',
+                    hintText: 'Pega el código que te compartieron',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) {
+                    if (_vistaPreviaQr != null) {
+                      setState(() => _vistaPreviaQr = null);
+                    }
+                  },
+                  onSubmitted: (_) => _buscarQr(),
                 ),
-                TextButton(
-                  onPressed: _cancelar,
-                  child: const Text('Cancelar intercambio'),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: ocupado ? null : _buscarQr,
+                  icon: const Icon(Icons.search),
+                  label: const Text('Buscar criatura'),
                 ),
+                if (criatura != null) _tarjetaCriatura(criatura, colores),
+                if (_vistaPreviaQr case final vistaPrevia?)
+                  FilledButton.icon(
+                    onPressed: ocupado ? null : () => _guardarQr(vistaPrevia),
+                    icon: const Icon(Icons.move_to_inbox_outlined),
+                    label: const Text('Confirmar recepción'),
+                  ),
+                if (_ocupadoQr) const LinearProgressIndicator(),
               ],
               if (mensaje != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Semantics(liveRegion: true, child: Text(mensaje)),
                 ),
-              if (!comparte && criatura != null && mensaje != null)
+              if (!comparte && recibida != null && mensaje != null)
                 OutlinedButton.icon(
                   icon: Icon(
                     sigueEnMapa
@@ -245,10 +360,134 @@ class _CompartirRecibirScreenState extends State<CompartirRecibirScreen>
                     if (!sigueEnMapa) navegador.pushNamed('/coleccion');
                   },
                 ),
+              if (_nfcDisponible) ...[
+                const Divider(height: 32),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.nfc),
+                  title: const Text('Intercambio NFC'),
+                  subtitle: Text(
+                    comparte
+                        ? 'En el otro Android, abre Recibir y toca Recibir por NFC.'
+                        : 'En el otro Android, abre Compartir y toca Compartir por NFC.',
+                  ),
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.nfc),
+                  label: Text(
+                    comparte ? 'Compartir por NFC' : 'Recibir por NFC',
+                  ),
+                  onPressed: ocupado || (comparte && seleccion == null)
+                      ? null
+                      : () => _iniciar(modo, seleccion),
+                ),
+                if (_activo == modo) ...[
+                  const SizedBox(height: 12),
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Mantén ambos teléfonos desbloqueados y acerca la parte trasera.',
+                    style: TextStyle(color: colores.onSurfaceVariant),
+                  ),
+                  TextButton(
+                    onPressed: _cancelar,
+                    child: const Text('Cancelar intercambio'),
+                  ),
+                ],
+              ],
             ],
           ),
         ),
       ),
     );
   }
+
+  Widget _tarjetaCriatura(Criatura criatura, ColorScheme colores) => Card(
+    color: colores.primaryContainer,
+    child: ListTile(
+      leading: DibujoCriatura(criatura: criatura, tamano: 40),
+      title: Text(criatura.nombre),
+      subtitle: Text('Tipo ${criatura.tipo}'),
+    ),
+  );
+
+  Widget _mostrarQr(String codigo) => Column(
+    children: [
+      QrImageView(
+        data: codigo,
+        size: 204,
+        backgroundColor: Colors.white,
+        semanticsLabel: 'Código QR de la criatura',
+      ),
+      const SizedBox(height: 8),
+      SelectableText(codigo, textAlign: TextAlign.center),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: () => _copiarCodigo(codigo),
+        icon: const Icon(Icons.copy),
+        label: const Text('Copiar código'),
+      ),
+    ],
+  );
+}
+
+class _EscanerQr extends StatefulWidget {
+  const _EscanerQr();
+
+  @override
+  State<_EscanerQr> createState() => _EscanerQrState();
+}
+
+class _EscanerQrState extends State<_EscanerQr> {
+  bool _leido = false;
+  bool _codigoInvalido = false;
+
+  void _detectar(BarcodeCapture captura) {
+    if (_leido || !mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    for (final barcode in captura.barcodes) {
+      final codigo = barcode.rawValue;
+      if (barcode.format == BarcodeFormat.qrCode &&
+          codigo != null &&
+          idDeCodigoDeIntercambio(codigo) != null) {
+        _leido = true;
+        Navigator.pop(context, codigo);
+        return;
+      }
+    }
+    if (!_codigoInvalido) setState(() => _codigoInvalido = true);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Escanear QR')),
+    body: SafeArea(
+      child: Column(
+        children: [
+          Expanded(
+            child: MobileScanner(
+              onDetect: _detectar,
+              errorBuilder: (context, error) => const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'No se pudo abrir la cámara. Revisa el permiso o vuelve para pegar el código.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              _codigoInvalido
+                  ? 'Ese QR no es un código de criatura.'
+                  : 'Apunta la cámara al código QR de la criatura.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
